@@ -1,6 +1,7 @@
 ARG NODE_IMAGE=docker.io/library/node:24-alpine
 ARG RUNTIME_IMAGE=docker.io/library/node:24-alpine
 
+# --- Stage 1: Build Open Design daemon + web ---
 FROM ${NODE_IMAGE} AS build
 
 ARG HTTP_PROXY
@@ -66,15 +67,29 @@ RUN pnpm --filter @open-design/daemon build && \
       -name "binding.gyp" \
     \) -delete
 
+# --- Stage 2: Build gateway dependencies ---
+FROM ${NODE_IMAGE} AS build-gateway
+
+WORKDIR /gateway
+COPY gateway/package.json ./
+RUN npm install --omit=dev
+
+# --- Stage 3: Runtime ---
 FROM ${RUNTIME_IMAGE}
 
-RUN apk add --no-cache tini && \
+RUN apk add --no-cache tini curl bash && \
+    curl -fsSL https://cli.kiro.dev/install | bash && \
+    cp /root/.local/bin/kiro-cli* /usr/local/bin/ && \
     addgroup -S -g 1001 open-design && \
-    adduser -S -D -H -u 1001 -G open-design open-design
+    adduser -S -D -u 1001 -h /home/open-design -G open-design open-design
 
 WORKDIR /app
+
+# Open Design daemon + web static
 COPY --from=build --chown=open-design:open-design /app/deploy/daemon ./apps/daemon
 COPY --from=build --chown=open-design:open-design /app/apps/web/out ./apps/web/out
+
+# Content assets
 COPY --chown=open-design:open-design skills ./skills
 COPY --chown=open-design:open-design design-systems ./design-systems
 COPY --chown=open-design:open-design craft ./craft
@@ -82,16 +97,24 @@ COPY --chown=open-design:open-design prompt-templates ./prompt-templates
 COPY --chown=open-design:open-design assets/frames ./assets/frames
 COPY --chown=open-design:open-design assets/community-pets ./assets/community-pets
 
-RUN mkdir -p /app/.od && \
-    chown -R open-design:open-design /app
+# Gateway
+COPY --from=build-gateway --chown=open-design:open-design /gateway/node_modules ./gateway/node_modules
+COPY --chown=open-design:open-design gateway/server.js ./gateway/server.js
+COPY --chown=open-design:open-design gateway/package.json ./gateway/package.json
+COPY --chown=open-design:open-design gateway/login.html ./gateway/login.html
+
+# Entrypoint script
+COPY --chown=open-design:open-design deploy/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+RUN mkdir -p /app/.od /data && \
+    chown -R open-design:open-design /app /data
 
 ENV NODE_ENV=production
 ENV NODE_OPTIONS=--max-old-space-size=192
-ENV OD_BIND_HOST=0.0.0.0
-ENV OD_PORT=7456
 
-EXPOSE 7456
+EXPOSE 7456 80
 
 USER open-design
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "apps/daemon/dist/cli.js", "--no-open"]
+CMD ["/entrypoint.sh"]

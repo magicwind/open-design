@@ -1,0 +1,17 @@
+{
+  "name": "od-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cognito-identity-provider": "3.782.0",
+    "express": "4.21.2",
+    "http-proxy": "1.18.1",
+    "jsonwebtoken": "9.0.2",
+    "jwks-rsa": "3.1.0",
+    "cookie-parser": "1.4.7"
+  }
+}
